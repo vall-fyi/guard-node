@@ -63,7 +63,7 @@ func installBinary(dir string) (string, error) {
 // serviceEnv: the settings the service starts with (taken from the installer's environment).
 func serviceEnv(auto bool) [][2]string {
 	out := [][2]string{{"GUARD_URL", cfg.Base}, {"GUARD_NODE_NAME", cfg.Name}, {"GUARD_STATE_DIR", cfg.StateDir}}
-	for _, k := range []string{"GUARD_ENROLL_TOKEN", "VALL_GUARD_API_KEY", "GUARD_NODE_PERSPECTIVE", "GUARD_NODE_TRANSPORT", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"} {
+	for _, k := range []string{"GUARD_ENROLL_TOKEN", "GUARD_NODE_PERSPECTIVE", "GUARD_NODE_TRANSPORT", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"} {
 		if v := os.Getenv(k); v != "" {
 			out = append(out, [2]string{k, v})
 		}

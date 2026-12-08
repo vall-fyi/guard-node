@@ -32,7 +32,7 @@ type session interface {
 	kind() string
 }
 
-// closedErr: Guard ended the connection with a code (4001 unknown/revoked credential, 4003 wrong scope: don't retry).
+// closedErr: Guard ended the connection with a code (4001 unknown or removed node, 4003 refused: don't retry).
 type closedErr struct {
 	code   int
 	reason string

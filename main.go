@@ -4,7 +4,7 @@
 // scans when the node has raw-socket permission, TCP connect scans otherwise); without nmap, plain TCP connects.
 //
 // Env: GUARD_ENROLL_TOKEN (one-time token from Guard → Scanners → Enroll; the node keeps the credential it gets in
-// GUARD_STATE_DIR, default /var/lib/guard-node) or VALL_GUARD_API_KEY (a Node key: an API key with guard:node),
+// GUARD_STATE_DIR, default /var/lib/guard-node),
 // GUARD_URL (default https://guard.vall.fyi), GUARD_NODE_NAME (default: host name), GUARD_NODE_PERSPECTIVE (internet,
 // office, vpn, vpc…; used once, then Guard's Scanners page owns it), GUARD_NODE_TRANSPORT (auto, ws or poll),
 // GUARD_NODE_AUTOUPDATE (1 by default; 0 turns self-update off), HTTPS_PROXY / NO_PROXY for the way to Guard.
@@ -83,18 +83,15 @@ func logf(msg string, kv ...any) {
 // use their own clients without a proxy: a scan has to come from where the node sits.
 var guardClient = &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second}}
 
-// credential: VALL_GUARD_API_KEY, else the saved one, else swap GUARD_ENROLL_TOKEN for one at POST /enroll.
+// credential: the saved one, else swap GUARD_ENROLL_TOKEN for one at POST /enroll.
 func credential(ctx context.Context) (string, error) {
-	if k := os.Getenv("VALL_GUARD_API_KEY"); k != "" {
-		return k, nil
-	}
 	file := filepath.Join(cfg.StateDir, "credential")
 	if b, err := os.ReadFile(file); err == nil && strings.TrimSpace(string(b)) != "" {
 		return strings.TrimSpace(string(b)), nil
 	}
 	tok := os.Getenv("GUARD_ENROLL_TOKEN")
 	if tok == "" {
-		return "", errors.New("set GUARD_ENROLL_TOKEN (Guard → Scanners → Enroll a node) or VALL_GUARD_API_KEY")
+		return "", errors.New("set GUARD_ENROLL_TOKEN (Guard → Scanners → Enroll a node)")
 	}
 	host, _ := os.Hostname()
 	body, _ := json.Marshal(map[string]string{"token": tok, "name": cfg.Name, "hostname": host, "version": version, "perspective": cfg.Perspective})
@@ -215,8 +212,8 @@ func run(ctx context.Context) int {
 		logf(err.Error())
 		return 2
 	}
-	if !strings.HasPrefix(key, "vk_live_") && !strings.HasPrefix(key, "gnd_") {
-		logf("the credential must be a Node key (vk_live_…) or an enrolled node's credential (gnd_…)")
+	if !strings.HasPrefix(key, "gnd_") {
+		logf("the saved credential isn't an enrolled node's credential (gnd_…): delete it and enroll again")
 		return 2
 	}
 	if caps.Nmap == "" {
