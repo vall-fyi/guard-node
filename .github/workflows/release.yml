@@ -1,0 +1,91 @@
+# Release: push a tag vX.Y.Z matching VERSION (scripts/release.sh does it), or run it by hand for an existing tag.
+# Tests → binaries for 6 platforms → SHA256SUMS signed with the minisign release key (secret GUARD_NODE_SIGNING_KEY)
+# → build provenance → GitHub Release (binaries, sums, signature, install scripts, public key)
+# → ghcr.io/vall-fyi/guard-node:<version> + :latest (amd64, arm64, armv7) with SBOM + provenance, signed by cosign keyless.
+name: release
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+    inputs:
+      tag: { description: "existing tag to (re)build, e.g. v1.0.1", required: true }
+permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  IMAGE: ghcr.io/vall-fyi/guard-node
+jobs:
+  binaries:
+    runs-on: ubuntu-24.04
+    permissions: { contents: write, id-token: write, attestations: write }
+    outputs: { version: "${{ steps.v.outputs.version }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.TAG }}" }
+      - id: v
+        run: |
+          v=$(cat VERSION)
+          [ "v$v" = "$TAG" ] || { echo "::error::tag $TAG doesn't match VERSION $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: false }
+      - run: go vet ./... && go test ./...
+      - name: Build and sign
+        env: { SIGNING_KEY: "${{ secrets.GUARD_NODE_SIGNING_KEY }}" }
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::secret GUARD_NODE_SIGNING_KEY isn't set"; exit 1; }
+          umask 077; key="$RUNNER_TEMP/signing.key"; printf '%s\n' "$SIGNING_KEY" > "$key"
+          sh scripts/build.sh dist "$key"; rm -f "$key"
+          ./dist/guard-node-linux-amd64 verify dist/SHA256SUMS dist/SHA256SUMS.minisig
+          ./dist/guard-node-linux-amd64 version
+          cp install.sh install.ps1 minisign.pub dist/
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-path: "dist/guard-node-*" }
+      - name: GitHub Release
+        env: { GH_TOKEN: "${{ github.token }}", V: "${{ steps.v.outputs.version }}" }
+        run: |
+          notes="guard-node $V. Verify: \`minisign -Vm SHA256SUMS -P $(tail -1 minisign.pub)\` then \`sha256sum -c --ignore-missing SHA256SUMS\`, or \`guard-node verify SHA256SUMS SHA256SUMS.minisig\`. Container: \`$IMAGE:$V\`."
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" dist/* --clobber
+          else gh release create "$TAG" dist/* --title "guard-node $V" --notes "$notes" --verify-tag; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: dist, path: "dist/guard-node-linux-*", retention-days: 1 }
+
+  image:
+    needs: binaries
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, packages: write, id-token: write, attestations: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.TAG }}" }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: dist, path: dist }
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ needs.binaries.outputs.version }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=guard-node
+            org.opencontainers.image.description=Guard scanner node: outbound-only agent that runs port and service checks for Guard
+            org.opencontainers.image.licenses=Apache-2.0
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image (cosign keyless)
+        run: cosign sign --yes "$IMAGE@${{ steps.push.outputs.digest }}"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with: { subject-name: "${{ env.IMAGE }}", subject-digest: "${{ steps.push.outputs.digest }}", push-to-registry: true }
