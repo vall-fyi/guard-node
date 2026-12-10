@@ -2,9 +2,11 @@
 # Built by .github/workflows/release.yml from the binaries in dist/ (sh scripts/build.sh dist, then docker build .),
 # so the image carries the same signed binary as the release.
 #   docker run -d --name guard-node --restart unless-stopped -v guard-node:/var/lib/guard-node \
+#     --cap-drop ALL --cap-add NET_RAW --read-only --tmpfs /tmp \
 #     -e GUARD_ENROLL_TOKEN=get_… -e GUARD_NODE_NAME=office-1 ghcr.io/vall-fyi/guard-node
 # Raw sockets (SYN and UDP scans): `nmap-raw` is nmap with cap_net_raw as a file capability; the node uses it when
-# CAP_NET_RAW is in the container's bounding set (Docker's default). With --cap-drop ALL it scans with TCP connect.
+# CAP_NET_RAW is in the container's bounding set (the only capability it needs). With --cap-drop ALL alone it scans with
+# TCP connect. Nothing but the state volume (and /tmp) is written, so --read-only works.
 FROM alpine:3.22.5
 RUN apk add --no-cache nmap=7.97-r0 nmap-scripts=7.97-r0 ca-certificates \
  && apk add --no-cache --virtual .setcap libcap-setcap \

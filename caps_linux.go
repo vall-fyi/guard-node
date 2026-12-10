@@ -6,7 +6,7 @@ import (
 )
 
 // fileCapNetRaw: the nmap binary carries CAP_NET_RAW as a permitted+effective file capability (setcap
-// cap_net_raw,cap_net_admin+eip $(which nmap)), so it can open raw sockets with --privileged without root.
+// cap_net_raw+eip $(which nmap)), so it can open raw sockets with --privileged without root.
 func fileCapNetRaw(path string) bool {
 	buf := make([]byte, 64)
 	n, err := syscall.Getxattr(path, "security.capability", buf)

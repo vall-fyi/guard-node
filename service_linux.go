@@ -15,7 +15,8 @@ const envPath = "/etc/guard-node.env"
 func runAsService(func(ctxT) int) bool { return false }
 
 // install: the binary into the state directory (so self-update can replace it), a guard-node system user, an env file
-// (0600) and a hardened systemd unit; --raw grants CAP_NET_RAW (+NET_ADMIN) for nmap SYN and UDP scans.
+// (0600) and a hardened systemd unit; --raw grants CAP_NET_RAW only (enough for nmap
+// --privileged SYN and UDP scans; NET_ADMIN isn't needed).
 func install(args []string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run it as root (sudo)")
@@ -43,7 +44,7 @@ func install(args []string) error {
 	}
 	capLine := "CapabilityBoundingSet=\nAmbientCapabilities="
 	if raw {
-		capLine = "CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN\nAmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN"
+		capLine = "CapabilityBoundingSet=CAP_NET_RAW\nAmbientCapabilities=CAP_NET_RAW"
 	}
 	unit := fmt.Sprintf(`[Unit]
 Description=Guard scanner node (vall.fyi)

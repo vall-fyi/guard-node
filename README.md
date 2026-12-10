@@ -22,14 +22,15 @@ so cadence changes need nothing on the node.
 ## Install
 Create an enrollment token in Guard (**Scanners → Enroll a node**), then pick one:
 
-**Container** (amd64, arm64, armv7; runs as a non-root user):
+**Container** (amd64, arm64, armv7; runs as a non-root user, works with a read-only root filesystem):
 ```sh
 docker run -d --name guard-node --restart unless-stopped -v guard-node:/var/lib/guard-node \
+  --cap-drop ALL --cap-add NET_RAW --read-only --tmpfs /tmp \
   -e GUARD_ENROLL_TOKEN=get_… -e GUARD_NODE_NAME=office-1 ghcr.io/vall-fyi/guard-node
 ```
-SYN and UDP scans work with Docker's default capabilities (the image's `nmap-raw` carries `cap_net_raw`); add
-`--cap-drop ALL` to restrict the node to TCP connect scans. Update by pulling a new tag (the container doesn't replace
-its own binary).
+`NET_RAW` is the only capability the node uses (the image's `nmap-raw` carries `cap_net_raw` for SYN and UDP scans).
+For TCP connect scans only, leave out `--cap-add NET_RAW` and add `--security-opt no-new-privileges`. Update by pulling
+a new tag (the container doesn't replace its own binary).
 
 **Linux / macOS** (binary + systemd or launchd service; `GUARD_NODE_RAW=1` allows SYN/UDP scans with nmap):
 ```sh
